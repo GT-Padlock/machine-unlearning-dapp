@@ -1168,7 +1168,7 @@ int main(int argc, char *args[])
     srand(time(NULL));
     ios::sync_with_stdio(0);
 
-    const char *rollup_env = getenv("ROLLUP_HTTP_SERVER_URL");
+    char *rollup_env = getenv("ROLLUP_HTTP_SERVER_URL");
     bool has_input_json = false;
 
     // ========== MODO LOCAL (JSON via arquivo ou stdin) ==========
@@ -1263,6 +1263,20 @@ int main(int argc, char *args[])
             {"inspect_state", handle_inspect},
         };
 
+        // extract host and path from ROLLUP_HTTP_SERVER_URL
+        char rollup_path[64] = "/finish"; // default path
+        // start at 8 to skip "http://"
+        for (int i = 8; i < std::strlen(rollup_env); i++) {
+            if (rollup_env[i] == '/') {
+                rollup_env[i] = '\0'; // terminate host string
+                std::sprintf(rollup_path, "/%s/%s", rollup_env + i + 1, "finish");
+                break;
+            }
+        }
+        
+        cerr << "HOST " << rollup_env << endl;
+        cerr << "PATH " << rollup_path << endl;
+
         httplib::Client cli(rollup_env);
         cli.set_read_timeout(20, 0);
         string status("accept");
@@ -1275,7 +1289,7 @@ int main(int argc, char *args[])
         {
             cerr << "Sending finish" << endl;
             string finish = "{\"status\":\"" + status + "\"}";
-            auto res = cli.Post("/finish", finish, "application/json");
+            auto res = cli.Post(rollup_path, finish, "application/json");
 
             if (!res)
             {
