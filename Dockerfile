@@ -50,17 +50,20 @@ COPY rf_model.bin .
 RUN chmod 777 rf_model.bin
 RUN mkdir ./Datasets
 RUN mkdir ./Datasets/Purchase ./Datasets/Adult ./Datasets/Heart ./Datasets/Routes ./Datasets/Bike ./Datasets/Bank ./Vaccine
-COPY Bike/train.txt Bike/test.txt ./Datasets/Bike/
-COPY Vaccine/test.txt Vaccine/train.txt ./Datasets/Vaccine/
-COPY Purchase/test.txt Purchase/train.txt ./Datasets/Purchase/
 
-COPY Heart/train.txt ./Datasets/Heart/
-COPY Heart/test.txt  ./Datasets/Heart/
-COPY Route/train.txt ./Datasets/Routes/
-COPY Route/test.txt ./Datasets/Routes/
-COPY train.txt ./Datasets/Adult/
-COPY test.txt ./Datasets/Adult/
-COPY Bank/train.txt Bank/test.txt ./Datasets/Bank
+COPY ./Datasets/Bike/train.txt ./Datasets/Bike/test.txt ./Datasets/Bike/
+COPY ./Datasets/Vaccine/test.txt ./Datasets/Vaccine/train.txt ./Datasets/Vaccine/
+COPY ./Datasets/Purchase/test.txt ./Datasets/Purchase/train.txt ./Datasets/Purchase/
+COPY ./Datasets/Heart/train.txt ./Datasets/Heart/
+COPY ./Datasets/Heart/test.txt  ./Datasets/Heart/
+COPY ./Datasets/Route/train.txt ./Datasets/Routes/
+COPY ./Datasets/Route/test.txt ./Datasets/Routes/
+COPY ./Datasets/train.txt ./Datasets/Adult/
+COPY ./Datasets/test.txt ./Datasets/Adult/
+COPY ./Datasets/Bank/train.txt ./Datasets/Bank
+COPY ./Datasets/Bank/test.txt ./Datasets/Bank
+
+#COPY Datasets/* ./Datasets/
 COPY DynFrs.h .
 COPY picojson.h .
 COPY roc_auc.h .

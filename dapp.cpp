@@ -74,6 +74,10 @@ unordered_map<string, int> s_default = {
     {"Higgs", 20},
 };
 
+const int BASE_PATH_SZ = 64;
+const int PATH_SZ = 128;
+char basePath[BASE_PATH_SZ] = "";
+
 template <typename Tx, typename Ty>
 void remove_user_samples(std::vector<std::vector<Tx>> &X,
                          std::vector<Ty> &Y,
@@ -616,6 +620,34 @@ std::string to_hex(const std::string &input)
     }
     return output;
 }
+
+void generate_cartesi_output(httplib::Client &cli, const std::string output_type, const std::string &payload) {
+    picojson::object obj;
+    obj["payload"] = picojson::value("0x" + to_hex(payload));
+
+    std::string json_body = picojson::value(obj).serialize(false);
+    std::cerr << "[DEBUG] Enviando " << output_type << ": " << json_body << std::endl;
+    char path[PATH_SZ];
+    std::sprintf(path, "%s/%s", basePath, output_type.c_str());
+    std::cerr << "[DEBUG] Endpoint: " << path << std::endl;
+    auto res = cli.Post(path, json_body, "application/json");
+
+    if (!res)
+    {
+        std::cerr << "[ERRO] Falha ao enviar " + output_type + ": " << res.error() << std::endl;
+        return;
+    }
+
+    if (res->status != 202 && res->status != 200)
+    {
+        std::cerr << "[ERRO] código HTTP " << res->status << ": " << res->body << std::endl;
+    }
+    else
+    {
+        std::cerr << "[OK] " + output_type + " enviado com sucesso!" << std::endl;
+    }
+}
+
 void enviar_hash_blockchain(httplib::Client &cli, const std::string &hash)
 {
     picojson::object obj;
@@ -808,7 +840,7 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
     if (!input_obj.contains("payload") || !input_obj.get("payload").is<std::string>())
     {
         std::cerr << "[ERRO] Campo 'payload' ausente ou inválido." << std::endl;
-        return R"({"status":"reject"})";
+        return "reject";
     }
 
     std::string hex_payload = input_obj.get("payload").get<std::string>();
@@ -830,7 +862,7 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
     catch (const std::exception &e)
     {
         std::cerr << "[ERRO] Conversão de hex falhou: " << e.what() << std::endl;
-        return R"({"status":"reject"})";
+        return "reject";
     }
 
     // Remover caracteres de controle invisíveis
@@ -844,7 +876,7 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
     if (json_str.find('{') == std::string::npos || json_str.find('}') == std::string::npos)
     {
         std::cerr << "[ERRO] JSON decodificado não contém chaves." << std::endl;
-        return R"({"status":"reject"})";
+        return "reject";
     }
 
     // Parse JSON
@@ -856,7 +888,7 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
     {
         std::cerr << "[ERRO JSON] " << err << std::endl;
         std::cerr << "[CONTEÚDO INVALIDO] " << json_str << std::endl;
-        return R"({"status":"reject"})";
+        return "reject";
     }
 
     // Parsing de parâmetros
@@ -914,6 +946,12 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
             }
             else if (tp == "-unl_time" && i < task_arr.size())
             {
+                if (!task_arr[i].is<double>())
+                {
+                    std::cerr << "[AVISO] Argumento inválido para -unl_time (esperado número)." << std::endl;
+                    ++i;
+                    continue;
+                }
                 long long time_us = static_cast<long long>(task_arr[i++].get<double>()) * 1000LL;
                 int cnt = unlearn_time_fixed(RF, time_us);
                 results["unl_time_ms"] = picojson::value(double(time_us / 1000));
@@ -921,30 +959,48 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
             }
             else if (tp == "-unl_cnt" && i < task_arr.size())
             {
+                if (!task_arr[i].is<double>())
+                {
+                    std::cerr << "[AVISO] Argumento inválido para -unl_cnt (esperado número)." << std::endl;
+                    ++i;
+                    continue;
+                }
                 int cnt = static_cast<int>(task_arr[i++].get<double>());
                 long long time_us = unlearn_count_fixed(RF, cnt);
                 RF.develop();
                 RF.n = RF.X.size();
                 RF.serialize("./rf_model.bin");
                 std::string hash = gerar_hash_modelo();
-                enviar_hash_blockchain(cli, hash);
+                generate_cartesi_output(cli, "notice", hash);
                 results["unl_cnt"] = picojson::value(double(cnt));
                 results["unl_cnt_time_ms"] = picojson::value(double(time_us / 1000));
             }
             else if (tp == "-unl_user" && i < task_arr.size())
             {
+                if (!task_arr[i].is<std::string>())
+                {
+                    std::cerr << "[AVISO] Argumento inválido para -unl_user (esperado string)." << std::endl;
+                    ++i;
+                    continue;
+                }
                 std::string user = task_arr[i++].get<std::string>();
                 random_forest *RF = random_forest::deserialize("./rf_model.bin");
                 extern std::unordered_set<std::string> removed_users;
                 int removidas = unlearn_user_fixed(*RF, user, removed_users);
                 RF->serialize("./rf_model.bin");
                 std::string hash = gerar_hash_modelo();
-                enviar_hash_blockchain(cli, hash);
+                generate_cartesi_output(cli, "notice", hash);
                 results["unl_user"] = picojson::value(user);
                 results["unl_user_cnt"] = picojson::value(double(removidas));
             }
             else if (tp == "-stream" && i + 2 < task_arr.size())
             {
+                if (!task_arr[i].is<double>() || !task_arr[i + 1].is<double>() || !task_arr[i + 2].is<double>())
+                {
+                    std::cerr << "[AVISO] Argumentos inválidos para -stream (esperados 3 números)." << std::endl;
+                    i = std::min(i + static_cast<size_t>(3), task_arr.size());
+                    continue;
+                }
                 int n_add = static_cast<int>(task_arr[i++].get<double>());
                 int n_del = static_cast<int>(task_arr[i++].get<double>());
                 int n_qry = static_cast<int>(task_arr[i++].get<double>());
@@ -962,7 +1018,7 @@ std::string handle_advance(httplib::Client &cli, random_forest &RF, const picojs
     std::cerr << "[RESULTADOS]\n"
               << output << std::endl;
     log_invalid_chars("RESULT", output);
-    return output;
+    return "accept";
 }
 
 std::string handle_inspect(httplib::Client &cli, random_forest &RF, const picojson::value &data)
@@ -1264,18 +1320,17 @@ int main(int argc, char *args[])
         };
 
         // extract host and path from ROLLUP_HTTP_SERVER_URL
-        char rollup_path[64] = "/finish"; // default path
         // start at 8 to skip "http://"
         for (int i = 8; i < std::strlen(rollup_env); i++) {
             if (rollup_env[i] == '/') {
                 rollup_env[i] = '\0'; // terminate host string
-                std::sprintf(rollup_path, "/%s/%s", rollup_env + i + 1, "finish");
+                std::sprintf(basePath, "/%s", rollup_env + i + 1);
                 break;
             }
         }
         
         cerr << "HOST " << rollup_env << endl;
-        cerr << "PATH " << rollup_path << endl;
+        cerr << "BASE PATH " << (basePath[0] ? basePath : "/") << endl;
 
         httplib::Client cli(rollup_env);
         cli.set_read_timeout(20, 0);
@@ -1285,11 +1340,14 @@ int main(int argc, char *args[])
         input_thread.detach();
 
         random_forest RF; // reutilizável
+        char path[PATH_SZ];
         while (true)
         {
             cerr << "Sending finish" << endl;
             string finish = "{\"status\":\"" + status + "\"}";
-            auto res = cli.Post(rollup_path, finish, "application/json");
+            cerr << finish << endl;
+            sprintf(path, "%s/finish", basePath);
+            auto res = cli.Post(path, finish, "application/json");
 
             if (!res)
             {
